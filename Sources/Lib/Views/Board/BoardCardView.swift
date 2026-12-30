@@ -8,9 +8,11 @@ struct BoardCardView: View {
     let displayName: String
     let hostAppIcon: NSImage?
     let tags: [(tag: AgentTag, source: TagSource)]
+    let pullRequests: [PullRequest]
     let isInferring: Bool
     let inferenceError: String?
     let onOpen: () -> Void
+    let onOpenLink: (URL) -> Void
     let onSelect: () -> Void
     let onTagButton: () -> Void
     let onSnoozeButton: () -> Void
@@ -34,6 +36,7 @@ struct BoardCardView: View {
             location
             activity
             if !card.children.isEmpty { childrenRow }
+            linksRow
             tagRow
         }
         .padding(10)
@@ -160,9 +163,7 @@ struct BoardCardView: View {
     }
 
     private var ticketIds: [String] {
-        // The status label of an orchestrated card already starts with its ticket.
-        if card.column == .orchestrated, card.orchestrateUnit != nil { return [] }
-        return TicketID.resolve(from: [
+        TicketID.resolve(from: [
             card.orchestrateUnit?.ticket,
             displayName,
             agent.cwd.flatMap { RepoInfo.resolve(cwd: $0)?.branch },
@@ -171,17 +172,10 @@ struct BoardCardView: View {
     }
 
     @ViewBuilder
-    private var ticketBadge: some View {
+    private var linksRow: some View {
         let ids = ticketIds
-        if let first = ids.first {
-            Text(ids.count > 1 ? "\(first) +\(ids.count - 1)" : first)
-                .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(palette.ink(0.12)))
-                .foregroundColor(.primary.opacity(0.9))
-                .fixedSize()
-                .help(ids.joined(separator: ", "))
+        if !ids.isEmpty || !pullRequests.isEmpty {
+            CardLinksView(ticketIds: ids, pullRequests: pullRequests, onOpen: onOpenLink)
         }
     }
 
@@ -344,7 +338,6 @@ struct BoardCardView: View {
 
     private var tagRow: some View {
         HStack(spacing: 5) {
-            ticketBadge
             ForEach(tags, id: \.tag.id) { entry in
                 TagChip(tag: entry.tag, source: entry.source)
             }

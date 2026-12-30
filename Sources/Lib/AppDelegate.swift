@@ -39,6 +39,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tagInference: TagInferenceCoordinator!
     private var boardController: BoardWindowController!
     private var historyStore: SessionHistoryStore!
+    private var pullRequestStore: PullRequestStore!
     private var conductorStore: ConductorStore!
     private var orchestrateStore: OrchestrateStore!
     private var eventHandlerInstalled = false
@@ -79,6 +80,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tagInference.start()
         historyStore = SessionHistoryStore()
         historyStore.start(agentStore: store, tagStore: tagStore)
+        pullRequestStore = PullRequestStore()
+        pullRequestStore.start(agentStore: store)
         conductorStore = ConductorStore()
         conductorStore.start(agentStore: store, tagStore: tagStore)
         // Mirror the Conductor's order into the store so the HUD view and the
@@ -115,7 +118,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             viewModel: BoardViewModel(
                 store: store, tagStore: tagStore, themeConfig: themeConfig, inference: tagInference,
                 history: historyStore, conductor: conductorStore
-            )
+            ),
+            pullRequestStore: pullRequestStore
         )
         #if DEBUG
         remoteServer = RemoteServer(agentStore: store)

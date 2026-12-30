@@ -4,6 +4,7 @@ struct BoardView: View {
     @ObservedObject var viewModel: BoardViewModel
     @ObservedObject var store: AgentStore
     @ObservedObject var tagStore: TagStore
+    @ObservedObject var pullRequestStore: PullRequestStore
     @ObservedObject var themeConfig: ThemeConfig
     @Environment(\.colorScheme) private var colorScheme
 
@@ -49,6 +50,7 @@ struct BoardView: View {
                                 data: data,
                                 viewModel: viewModel,
                                 tagStore: tagStore,
+                                pullRequestStore: pullRequestStore,
                                 theme: themeConfig.selectedTheme,
                                 hostAppIcons: store.hostAppIcons,
                                 customNames: store.customNames,
@@ -275,6 +277,7 @@ private struct BoardColumnView: View {
     let data: BoardColumnData
     @ObservedObject var viewModel: BoardViewModel
     @ObservedObject var tagStore: TagStore
+    @ObservedObject var pullRequestStore: PullRequestStore
     let theme: ColorTheme
     let hostAppIcons: [Int: NSImage]
     let customNames: [String: String]
@@ -336,9 +339,11 @@ private struct BoardColumnView: View {
                                 displayName: card.agent.displayLabel(customName: customNames[card.agent.sessionId], workspaceNames: supersetWorkspaceNames),
                                 hostAppIcon: hostAppIcons[card.agent.pid],
                                 tags: tagStore.resolvedTags(for: card.agent.sessionId),
+                                pullRequests: pullRequestStore.pullRequests(for: card.agent),
                                 isInferring: tagStore.inferringSessionIds.contains(card.agent.sessionId),
                                 inferenceError: tagStore.inferenceErrors[card.agent.sessionId],
                                 onOpen: { viewModel.open(card) },
+                                onOpenLink: { NSWorkspace.shared.open($0) },
                                 onSelect: { viewModel.select(card) },
                                 onTagButton: {
                                     viewModel.select(card)

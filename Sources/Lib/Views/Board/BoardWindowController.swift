@@ -3,14 +3,16 @@ import SwiftUI
 
 final class BoardWindowController: NSObject, NSWindowDelegate {
     let viewModel: BoardViewModel
+    private let pullRequestStore: PullRequestStore
     private var window: NSWindow?
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
 
     var isOpen: Bool { window?.isVisible ?? false }
 
-    init(viewModel: BoardViewModel) {
+    init(viewModel: BoardViewModel, pullRequestStore: PullRequestStore) {
         self.viewModel = viewModel
+        self.pullRequestStore = pullRequestStore
         super.init()
         viewModel.onClose = { [weak self] in self?.close() }
         viewModel.onOpenAgent = { [weak self] agent in
@@ -85,6 +87,7 @@ final class BoardWindowController: NSObject, NSWindowDelegate {
             viewModel: viewModel,
             store: viewModel.store,
             tagStore: viewModel.tagStore,
+            pullRequestStore: pullRequestStore,
             themeConfig: viewModel.themeConfig
         )
         window.contentView = NSHostingView(rootView: root)

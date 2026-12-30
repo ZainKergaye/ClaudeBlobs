@@ -18,6 +18,9 @@ enum TicketID {
         return ids
     }
 
+    /// Notion redirects a prefixed unique id to its page.
+    static func url(for id: String) -> URL { URL(string: "https://www.notion.so/\(id)")! }
+
     /// Ids from the first source that has any. Put folder paths last: generated
     /// session folders are cut to a fixed length, which can shorten a number.
     static func resolve(from sources: [String?]) -> [String] {
