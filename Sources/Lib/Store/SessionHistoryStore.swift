@@ -146,8 +146,9 @@ final class SessionHistoryStore: ObservableObject {
             .store(in: &cancellables)
         tagStore.$assignments
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] assignments in
-                self?.refreshTags { assignments[$0] ?? [] }
+            .sink { [weak self, weak agentStore] assignments in
+                guard let self, let agentStore else { return }
+                self.refreshTags(liveSessionIds: Set(agentStore.agents.map(\.sessionId))) { assignments[$0] ?? [] }
             }
             .store(in: &cancellables)
     }
@@ -231,9 +232,11 @@ final class SessionHistoryStore: ObservableObject {
         }
     }
 
-    func refreshTags(_ tagsFor: (String) -> [TagAssignment]) {
+    /// `observe` is throttled, so a record can still look active after its session ended and `TagStore`
+    /// pruned its tags. Checking `liveSessionIds` keeps that prune from erasing the recorded tags.
+    func refreshTags(liveSessionIds: Set<String>, _ tagsFor: (String) -> [TagAssignment]) {
         var changed = false
-        for (id, record) in records where record.isActive {
+        for (id, record) in records where record.isActive && liveSessionIds.contains(id) {
             let resolved = tagsFor(id)
             let ids = resolved.map(\.tagId)
             let sources = Dictionary(resolved.map { ($0.tagId, $0.source) }, uniquingKeysWith: { _, b in b })

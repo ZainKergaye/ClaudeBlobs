@@ -82,9 +82,47 @@ struct SessionHistoryStoreTests {
         let t0 = Date()
         store.observe(agents: [Agent.fixture(sessionId: "a", pid: 1), Agent.fixture(sessionId: "b", pid: 2)], tagsFor: { _ in [] }, now: t0)
         store.observe(agents: [Agent.fixture(sessionId: "a", pid: 1)], tagsFor: { _ in [] }, now: t0.addingTimeInterval(1))
-        store.refreshTags { _ in [TagAssignment(tagId: "core-task", source: .confirmed)] }
+        store.refreshTags(liveSessionIds: ["a", "b"]) { _ in [TagAssignment(tagId: "core-task", source: .confirmed)] }
         #expect(store.records["a"]?.tagIds == ["core-task"])
         #expect(store.records["b"]?.tagIds == [])
+
+        // Removing the last tag from a live session still clears it in history.
+        store.refreshTags(liveSessionIds: ["a"]) { _ in [] }
+        #expect(store.records["a"]?.tagIds == [])
+    }
+
+    /// A session that ends inside the `observe` throttle window is pruned from `TagStore` first.
+    @MainActor @Test func keepsTagsWhenSessionEndsDuringThrottle() async throws {
+        let dir = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let agentStore = AgentStore(
+            statusDirectory: dir, enableWatcher: false,
+            snoozeFileURL: dir.appendingPathComponent("snoozes.json"), isProcessAlive: { _ in true }
+        )
+        let tagStore = TagStore(fileURL: dir.appendingPathComponent("tags.json"))
+        let coordinator = TagInferenceCoordinator(agentStore: agentStore, tagStore: tagStore) { _ in "none" }
+        coordinator.start()
+        let store = SessionHistoryStore(fileURL: fileURL)
+        store.start(agentStore: agentStore, tagStore: tagStore)
+
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(20)
+            while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        }
+
+        let ending = Agent.fixture(sessionId: "ending", pid: 1)
+        let other = Agent.fixture(sessionId: "other", pid: 2)
+        tagStore.confirmTag("research", on: "ending")
+        agentStore.agents = [ending, other]
+        try await waitUntil { store.records["ending"]?.tagIds == ["research"] }
+        #expect(store.records["ending"]?.tagIds == ["research"])
+
+        agentStore.agents = [other]
+        try await waitUntil { store.records["ending"]?.endedAt != nil }
+        #expect(tagStore.assignments(for: "ending").isEmpty)
+        #expect(store.records["ending"]?.endedAt != nil)
+        #expect(store.records["ending"]?.tagIds == ["research"])
+        withExtendedLifetime(coordinator) {}
     }
 
     @Test func persistsAndQueriesByRange() {
