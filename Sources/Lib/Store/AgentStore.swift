@@ -92,6 +92,11 @@ final class AgentStore: ObservableObject {
     /// The "Needs you" cards the last `reload()` applied to `agents`.
     private var appliedNeedsYou: [String: [OrchestrateNeedsYouCard]] = [:]
 
+    /// `/watch-pr` pollers by the Superset terminal they report to.
+    var pullRequestWatches: [String: [PullRequestWatch]] = [:] {
+        didSet { if pullRequestWatches != oldValue { reload() } }
+    }
+
     private let statusSources: [AgentStatusSource]
     private var watchers: [StatusFileWatcher] = []
     private let fileManager = FileManager.default
@@ -735,6 +740,10 @@ final class AgentStore: ObservableObject {
                     continue
                 }
                 agent.provider = source.provider
+                // Sub-agents share their parent's terminal, but the poller reports to the parent.
+                if agent.parentSessionId == nil, let terminal = agent.supersetTerminal {
+                    agent.pullRequestWatches = pullRequestWatches[terminal] ?? []
+                }
                 sourceURLByAgentId[agent.id] = file
                 loaded.append(agent)
             }

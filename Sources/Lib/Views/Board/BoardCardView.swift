@@ -175,7 +175,7 @@ struct BoardCardView: View {
     private var linksRow: some View {
         let ids = ticketIds
         if !ids.isEmpty || !pullRequests.isEmpty {
-            CardLinksView(ticketIds: ids, pullRequests: pullRequests, onOpen: onOpenLink)
+            CardLinksView(ticketIds: ids, pullRequests: pullRequests, watches: agent.pullRequestWatches, onOpen: onOpenLink)
         }
     }
 
@@ -195,7 +195,10 @@ struct BoardCardView: View {
             if agent.isInterrupted { return "Interrupted" }
             if agent.isAPIError { return "API error" }
             if agent.isToolFailure { return "Tool failed" }
-            if card.isClockBearing && agent.isDone { return agent.isMonitorActive ? "Monitoring" : "Scheduled" }
+            if card.isClockBearing && agent.isDone { 
+                if agent.isWatchingPullRequest { return "Watching PR" }
+                return agent.isMonitorActive ? "Monitoring" : "Scheduled"
+            }
             return agent.isDone ? "Done" : "Asking a question"
         case .permission:
             return agent.isPlanApproval ? "Plan approval" : "Needs permission"

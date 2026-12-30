@@ -51,6 +51,19 @@ enum ProcessTree {
         return nil
     }
 
+    /// PIDs of every process whose executable name is `name`.
+    static func pids(named name: String) -> [Int32] {
+        let capacity = proc_listallpids(nil, 0)
+        guard capacity > 0 else { return [] }
+        // Headroom for processes that start between the two calls.
+        var pids = [Int32](repeating: 0, count: Int(capacity) + 64)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
+        var buffer = [CChar](repeating: 0, count: 256)
+        return pids.prefix(max(0, Int(count))).filter { pid in
+            pid > 0 && proc_name(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == name
+        }
+    }
+
     /// Returns argv for the given PID via KERN_PROCARGS2, or nil if unavailable.
     /// Layout: [argc:Int32][argv[0] (exec path, NUL-padded)][argv[0]\0][argv[1]\0]...[envp...]
     static func argv(of pid: Int32) -> [String]? {

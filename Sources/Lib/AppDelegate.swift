@@ -40,6 +40,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var boardController: BoardWindowController!
     private var historyStore: SessionHistoryStore!
     private var pullRequestStore: PullRequestStore!
+    private let pullRequestWatchStore = PullRequestWatchStore()
     private var conductorStore: ConductorStore!
     private var orchestrateStore: OrchestrateStore!
     private var eventHandlerInstalled = false
@@ -82,6 +83,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         historyStore.start(agentStore: store, tagStore: tagStore)
         pullRequestStore = PullRequestStore()
         pullRequestStore.start(agentStore: store)
+        pullRequestWatchStore.start(agentStore: store)
         conductorStore = ConductorStore()
         conductorStore.start(agentStore: store, tagStore: tagStore)
         // Mirror the Conductor's order into the store so the HUD view and the

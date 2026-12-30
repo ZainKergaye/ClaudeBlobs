@@ -1,6 +1,6 @@
 import Foundation
 
-struct PullRequest: Equatable, Hashable {
+struct PullRequest: Hashable, Sendable {
     /// `owner/name`
     let repo: String
     let number: Int

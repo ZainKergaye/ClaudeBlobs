@@ -4,6 +4,7 @@ import SwiftUI
 struct CardLinksView: View {
     let ticketIds: [String]
     let pullRequests: [PullRequest]
+    let watches: [PullRequestWatch]
     let onOpen: (URL) -> Void
 
     var body: some View {
@@ -12,8 +13,38 @@ struct CardLinksView: View {
                 LinkChip(text: id, symbol: "ticket", help: "Open \(id) in Notion") { onOpen(TicketID.url(for: id)) }
             }
             ForEach(pullRequests, id: \.self) { pr in
-                LinkChip(text: pr.label, symbol: "arrow.triangle.pull", help: "Open \(pr.fullLabel) on GitHub") { onOpen(pr.url) }
+                let state = watches.first { $0.pullRequest == pr }?.state
+                LinkChip(
+                    text: pr.label, symbol: "arrow.triangle.pull",
+                    help: "Open \(pr.fullLabel) on GitHub" + (state.map { "\n" + $0.help } ?? ""), watchState: state
+                ) { onOpen(pr.url) }
             }
+        }
+    }
+}
+
+private extension PullRequestWatch.State {
+    var symbol: String {
+        switch self {
+        case .watching: return "eye.fill"
+        case .readyToMerge: return "checkmark.circle.fill"
+        case .stopped: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .watching: return .blue
+        case .readyToMerge: return .green
+        case .stopped: return .orange
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .watching: return "Being watched by /watch-pr"
+        case .readyToMerge: return "Ready to merge: approved with checks passing when its watcher finished"
+        case .stopped: return "Still open, but its /watch-pr watcher stopped"
         }
     }
 }
@@ -23,6 +54,7 @@ private struct LinkChip: View {
     let text: String
     let symbol: String
     let help: String
+    var watchState: PullRequestWatch.State?
     let action: () -> Void
 
     @State private var isHovering = false
@@ -36,6 +68,11 @@ private struct LinkChip: View {
                     .underline(isHovering)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if let watchState {
+                    Image(systemName: watchState.symbol)
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(watchState.color)
+                }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

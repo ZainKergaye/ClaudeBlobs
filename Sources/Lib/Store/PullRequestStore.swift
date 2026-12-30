@@ -43,10 +43,11 @@ final class PullRequestStore: ObservableObject {
         }
     }
 
-    /// Adds pull requests linked in the first prompt, such as the target of a review.
+    /// Adds watched pull requests, and any linked in the first prompt, such as the target of a review.
     func pullRequests(for agent: Agent) -> [PullRequest] {
         var all = bySession[agent.sessionId] ?? []
-        for pr in PullRequest.all(in: agent.firstPrompt ?? "") where !all.contains(pr) { all.append(pr) }
+        let others = agent.pullRequestWatches.map(\.pullRequest) + PullRequest.all(in: agent.firstPrompt ?? "")
+        for pr in others where !all.contains(pr) { all.append(pr) }
         return all
     }
 }

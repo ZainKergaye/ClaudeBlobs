@@ -136,6 +136,9 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
     /// orchestrates. Joined in by `AgentStore` from the run registry, never
     /// read from or written to the status file.
     var orchestrateNeedsYouCards: [OrchestrateNeedsYouCard] = []
+    /// `/watch-pr` pollers that report to this session. Joined in by
+    /// `AgentStore`, never read from or written to the status file.
+    var pullRequestWatches: [PullRequestWatch] = []
 
     var id: String { "\(provider.rawValue):\(sessionId)" }
 
@@ -561,12 +564,16 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         AgentStaleness(updatedAt: updatedAt)
     }
 
+    var isWatchingPullRequest: Bool { pullRequestWatches.contains { $0.state == .watching } }
+
     /// Whether a Monitor task should still be considered active. A persistent
     /// Monitor (no `monitorExpiresAt`) stays active until TaskStop clears
     /// `monitorActive`. A non-persistent Monitor self-terminates at its timeout
     /// with no obligation on the agent to call TaskStop, so once that deadline
     /// passes the flag alone can't be trusted — treat it as inactive.
+    /// A running `/watch-pr` poller also counts: it wakes the session the same way.
     var isMonitorActive: Bool {
+        if isWatchingPullRequest { return true }
         guard monitorActive else { return false }
         guard let expiresAt = monitorExpiresAt else { return true }
         return Int64(Date().timeIntervalSince1970 * 1000) < expiresAt
