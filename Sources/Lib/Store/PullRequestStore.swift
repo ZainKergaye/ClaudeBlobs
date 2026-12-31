@@ -50,6 +50,13 @@ final class PullRequestStore: ObservableObject {
         for pr in others where !all.contains(pr) { all.append(pr) }
         return all
     }
+
+    /// Distinct pull requests of a group of sessions.
+    func pullRequests(for agents: [Agent]) -> [PullRequest] {
+        var all: [PullRequest] = []
+        for pr in agents.flatMap(pullRequests(for:)) where !all.contains(pr) { all.append(pr) }
+        return all
+    }
 }
 
 /// Reads only what was appended since the last call; transcripts can pass 20 MB.

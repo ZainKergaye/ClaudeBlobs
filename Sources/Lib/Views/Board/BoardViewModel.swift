@@ -9,10 +9,13 @@ final class BoardViewModel: ObservableObject {
     let inference: TagInferenceCoordinator?
     let history: SessionHistoryStore
     let conductor: ConductorStore
+    let ticketStore: NotionTicketStore
 
     @Published var selectedColumn: BoardColumn = .needsAttention
     @Published var selectedRow: Int = 0
+    /// The session being tagged: on a group its lead, which can change while the editor is open.
     @Published var tagEditorAgentId: String?
+    /// The `BoardItem` being snoozed. A single session's item has its agent's id.
     @Published var snoozePickerAgentId: String?
     /// Highlighted row in whichever snooze menu is open, so arrows work the
     /// same way here as they do in the HUD.
@@ -33,6 +36,14 @@ final class BoardViewModel: ObservableObject {
     }() {
         didSet { UserDefaults.standard.set(closesAfterDeepLink, forKey: "boardClosesAfterDeepLink") }
     }
+    /// Off shows one card per session, with no folding and no To Do column.
+    @Published var groupsByTicket: Bool = {
+        UserDefaults.standard.object(forKey: "boardGroupsByTicket") == nil
+            ? true : UserDefaults.standard.bool(forKey: "boardGroupsByTicket")
+    }() {
+        didSet { UserDefaults.standard.set(groupsByTicket, forKey: "boardGroupsByTicket") }
+    }
+    @Published var expandedItemIds: Set<String> = []
     @Published var historyRange: HistoryRange = {
         HistoryRange(rawValue: UserDefaults.standard.integer(forKey: "boardHistoryRange")) ?? .month
     }() {
@@ -98,18 +109,20 @@ final class BoardViewModel: ObservableObject {
         }
     }
 
-    var expandedColumns: [BoardColumnData] { columns.filter { !collapsedColumns.contains($0.column) } }
+    var expandedColumns: [BoardItemColumn] { itemColumns.filter { !collapsedColumns.contains($0.column) } }
 
     var onOpenAgent: ((Agent) -> Void)?
+    var onOpenLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var onClose: (() -> Void)?
 
-    init(store: AgentStore, tagStore: TagStore, themeConfig: ThemeConfig, inference: TagInferenceCoordinator?, history: SessionHistoryStore, conductor: ConductorStore) {
+    init(store: AgentStore, tagStore: TagStore, themeConfig: ThemeConfig, inference: TagInferenceCoordinator?, history: SessionHistoryStore, conductor: ConductorStore, ticketStore: NotionTicketStore = NotionTicketStore()) {
         self.store = store
         self.tagStore = tagStore
         self.themeConfig = themeConfig
         self.inference = inference
         self.history = history
         self.conductor = conductor
+        self.ticketStore = ticketStore
     }
 
     var focusedConductorItem: ConductorItem? {
@@ -298,6 +311,7 @@ final class BoardViewModel: ObservableObject {
 
     // MARK: - Derived data
 
+    /// One card per session. The board shows `itemColumns`.
     var columns: [BoardColumnData] {
         BoardModel.build(
             agents: store.topLevelAgents,
@@ -315,21 +329,32 @@ final class BoardViewModel: ObservableObject {
         )
     }
 
-    func cards(in column: BoardColumn) -> [BoardCard] {
-        columns.first { $0.column == column }?.cards ?? []
+    var itemColumns: [BoardItemColumn] {
+        guard groupsByTicket else { return BoardGrouping.ungrouped(columns) }
+        var ticketIds: [String: [String]] = [:]
+        for agent in store.topLevelAgents {
+            ticketIds[agent.id] = BoardGrouping.ticketIds(
+                for: agent, unit: store.orchestrateUnits[agent.id], displayName: store.displayName(for: agent),
+                branch: agent.cwd.flatMap { RepoInfo.resolve(cwd: $0)?.branch }
+            )
+        }
+        return BoardGrouping.build(
+            columns: columns, ticketIds: ticketIds, displayName: store.displayName(for:),
+            tickets: ticketStore.tickets, isFiltered: tagStore.isFilterActive
+        )
     }
 
-    var selectedCard: BoardCard? { selectedCard(in: columns) }
+    func items(in column: BoardColumn) -> [BoardItem] {
+        itemColumns.first { $0.column == column }?.items ?? []
+    }
 
-    /// Same as `selectedCard`, against an already-built board.
-    func selectedCard(in columns: [BoardColumnData]) -> BoardCard? {
-        let list = columns.first { $0.column == selectedColumn }?.cards ?? []
+    var selectedItem: BoardItem? { selectedItem(in: itemColumns) }
+
+    /// Same as `selectedItem`, against an already-built board.
+    func selectedItem(in columns: [BoardItemColumn]) -> BoardItem? {
+        let list = columns.first { $0.column == selectedColumn }?.items ?? []
         guard selectedRow >= 0, selectedRow < list.count else { return nil }
         return list[selectedRow]
-    }
-
-    func isSelected(_ card: BoardCard) -> Bool {
-        selectedCard?.id == card.id
     }
 
     /// Live agent for an id (cards hold snapshots; actions want fresh state).
@@ -340,8 +365,9 @@ final class BoardViewModel: ObservableObject {
     // MARK: - Selection
 
     func resetSelection() {
-        let all = expandedColumns
-        if let first = all.first(where: { !$0.cards.isEmpty }) {
+        let all = expandedColumns.filter { !$0.items.isEmpty }
+        // To Do is the first column, but Enter should open a session.
+        if let first = all.first(where: { $0.column != .toDo }) ?? all.first {
             selectedColumn = first.column
         } else {
             selectedColumn = .needsAttention
@@ -350,9 +376,9 @@ final class BoardViewModel: ObservableObject {
     }
 
     func clampSelection(force: Bool = false) {
-        let count = cards(in: selectedColumn).count
+        let count = items(in: selectedColumn).count
         if count == 0 || force || collapsedColumns.contains(selectedColumn) {
-            if let other = expandedColumns.first(where: { !$0.cards.isEmpty }) {
+            if let other = expandedColumns.first(where: { !$0.items.isEmpty }) {
                 selectedColumn = other.column
                 selectedRow = 0
             } else {
@@ -363,13 +389,13 @@ final class BoardViewModel: ObservableObject {
         }
     }
 
-    func select(_ card: BoardCard) {
-        selectedColumn = card.column
-        selectedRow = cards(in: card.column).firstIndex { $0.id == card.id } ?? 0
+    func select(_ item: BoardItem) {
+        selectedColumn = item.column
+        selectedRow = items(in: item.column).firstIndex { $0.id == item.id } ?? 0
     }
 
     func moveRow(by delta: Int) {
-        let count = cards(in: selectedColumn).count
+        let count = items(in: selectedColumn).count
         guard count > 0 else { return }
         selectedRow = min(max(0, selectedRow + delta), count - 1)
     }
@@ -381,9 +407,9 @@ final class BoardViewModel: ObservableObject {
         for step in 1..<order.count {
             let index = (current + direction * step + order.count * step) % order.count
             let column = order[index]
-            if let data = all.first(where: { $0.column == column }), !data.cards.isEmpty {
+            if let data = all.first(where: { $0.column == column }), !data.items.isEmpty {
                 selectedColumn = column
-                selectedRow = min(selectedRow, data.cards.count - 1)
+                selectedRow = min(selectedRow, data.items.count - 1)
                 return
             }
         }
@@ -397,9 +423,35 @@ final class BoardViewModel: ObservableObject {
         onOpenAgent?(agent)
     }
 
+    func open(_ item: BoardItem) {
+        if case .notionTicket(let ticket) = item { onOpenLink(ticket.url) }
+        if let lead = item.lead { open(lead) }
+    }
+
     func openSelected() {
-        guard let card = selectedCard else { return }
-        open(card)
+        guard let item = selectedItem else { return }
+        open(item)
+    }
+
+    func isExpanded(_ item: BoardItem) -> Bool { expandedItemIds.contains(item.id) }
+
+    func toggleExpanded(_ item: BoardItem) {
+        guard item.isExpandable else { return }
+        if expandedItemIds.remove(item.id) == nil { expandedItemIds.insert(item.id) }
+    }
+
+    /// Keeps the selection on the same session.
+    func toggleGrouping() {
+        let lead = selectedItem?.lead
+        tagEditorAgentId = nil
+        snoozePickerAgentId = nil
+        groupsByTicket.toggle()
+        let visible = expandedColumns.flatMap(\.items)
+        if let lead, let item = visible.first(where: { $0.sessions.contains { $0.id == lead.id } }) {
+            select(item)
+        } else {
+            clampSelection()
+        }
     }
 
     func toggleTagEditor(for card: BoardCard) {
@@ -415,10 +467,11 @@ final class BoardViewModel: ObservableObject {
         tagEditorAgentId = card.id
     }
 
-    func toggleSnoozePicker(for card: BoardCard) {
+    func toggleSnoozePicker(for item: BoardItem) {
+        guard !item.sessions.isEmpty else { return }
         tagEditorAgentId = nil
         snoozeIndex = 0
-        snoozePickerAgentId = snoozePickerAgentId == card.id ? nil : card.id
+        snoozePickerAgentId = snoozePickerAgentId == item.id ? nil : item.id
     }
 
     /// Arrows / J K move the highlight, Return picks it, 1–N picks directly.
@@ -441,6 +494,26 @@ final class BoardViewModel: ObservableObject {
             return true
         }
         return false
+    }
+
+    /// Every snooze on the board goes through here: one session, or all sessions of a group.
+    func snooze(_ item: BoardItem, for duration: SnoozeDuration) {
+        item.sessions.forEach { snooze($0, for: duration) }
+    }
+
+    func unsnooze(_ item: BoardItem) {
+        item.sessions.filter(\.isSnoozed).forEach(unsnooze)
+    }
+
+    /// Hands every worker of the card back to the user when the orchestrator drives
+    /// any of them, otherwise back to the orchestrator.
+    func toggleOrchestrated(_ item: BoardItem) {
+        let driven = item.sessions.filter { $0.column == .orchestrated }
+        (driven.isEmpty ? item.sessions.filter(\.isOrchestrateWorker) : driven).forEach(toggleOrchestrated)
+    }
+
+    func dismiss(_ item: BoardItem) {
+        item.sessions.forEach(dismiss)
     }
 
     func snooze(_ card: BoardCard, for duration: SnoozeDuration) {
@@ -602,7 +675,7 @@ final class BoardViewModel: ObservableObject {
         }
         if let id = snoozePickerAgentId {
             if event.keyCode == Key.escape { snoozePickerAgentId = nil; return true }
-            if let card = card(id: id), handleSnoozeMenuKey(event, chars: chars, select: { self.snooze(card, for: $0) }) {
+            if let item = item(id: id), handleSnoozeMenuKey(event, chars: chars, select: { self.snooze(item, for: $0) }) {
                 return true
             }
             return true
@@ -652,8 +725,8 @@ final class BoardViewModel: ObservableObject {
         case Key.up: moveRow(by: -1); return true
         case Key.down: moveRow(by: 1); return true
         case Key.delete:
-            if let card = selectedCard {
-                if card.column == .snoozed { dismiss(card) } else { toggleSnoozePicker(for: card) }
+            if let item = selectedItem {
+                if item.column == .snoozed { dismiss(item) } else { toggleSnoozePicker(for: item) }
             }
             return true
         default:
@@ -667,17 +740,19 @@ final class BoardViewModel: ObservableObject {
         case "k": moveRow(by: -1)
         case "j": moveRow(by: 1)
         case "t":
-            if let card = selectedCard { toggleTagEditor(for: card) }
+            if let card = selectedItem?.lead { toggleTagEditor(for: card) }
+        case "e":
+            if let item = selectedItem { toggleExpanded(item) }
+        case "g":
+            toggleGrouping()
         case "s":
-            if let card = selectedCard {
-                if card.column == .snoozed { unsnooze(card) } else { toggleSnoozePicker(for: card) }
+            if let item = selectedItem {
+                if item.column == .snoozed { unsnooze(item) } else { toggleSnoozePicker(for: item) }
             }
         case "u":
-            if let card = selectedCard, card.column == .snoozed { unsnooze(card) }
+            if let item = selectedItem { unsnooze(item) }
         case "o":
-            if let card = selectedCard, card.column == .orchestrated || card.isOrchestrateWorker {
-                toggleOrchestrated(card)
-            }
+            if let item = selectedItem { toggleOrchestrated(item) }
         case "m":
             isTagManagerShown = true
         case "c":
@@ -707,5 +782,9 @@ final class BoardViewModel: ObservableObject {
             if let card = column.cards.first(where: { $0.id == id }) { return card }
         }
         return nil
+    }
+
+    private func item(id: String) -> BoardItem? {
+        itemColumns.lazy.flatMap(\.items).first { $0.id == id }
     }
 }
