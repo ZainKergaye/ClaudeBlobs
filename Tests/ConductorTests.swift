@@ -247,7 +247,7 @@ struct ConductorStoreTests {
         }
         let a2 = card("session-a", status: .permission, message: "new ask")
         await MainActor.run { store.refresh(cards: [a2, b2], tagsFor: { _ in [] }) }
-        try await waitUntil { store.skipped.isEmpty }
+        try await waitUntil { store.skipped.isEmpty && store.assessing.isEmpty }
         await MainActor.run { #expect(calls.count == 4) }
     }
 
