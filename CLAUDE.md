@@ -39,6 +39,7 @@ make test     # runs swift test
 - **Sources/Lib/Store/SessionHistoryStore.swift** — session history (90-day retention, Idle/Needs Attention dwell episodes), `HistoryStats` and `BoardStats` aggregation; file at `~/Library/Application Support/ClaudeBlobs/history.json`
 - **Sources/Lib/Store/PullRequestStore.swift** — pull requests per session, read incrementally from the transcript's `pr-link` entries
 - **Sources/Lib/Store/PullRequestWatchStore.swift** — finds `/watch-pr` pollers (process arguments + `~/SourceCode/.artifacts/*.poller.json`) and joins them to sessions by Superset terminal id
+- **Sources/Lib/Store/NotionTicketStore.swift** — the user's open Notion tickets, read-only through the `ntn` CLI (`NotionCLI`), parsed by `Models/NotionTicketPage.swift`; off without `~/Library/Application Support/ClaudeBlobs/notion.json`, cached in `notion-tickets.json`
 - **Sources/Lib/Conductor/** — `ConductorStore` (AI-ranked queue of sessions waiting on the user; one score per input fingerprint, persisted to `conductor.json`), `SessionMessenger` (reply/approve via `superset terminals send` or cmux)
 - **Sources/Lib/Models/WorkingHours.swift** — working-hours (Mon–Fri 09:00–17:00) wait-time math used by stats and the Conductor
 - **Sources/Lib/RepoInfo.swift** — repo name + branch from `.git` (worktree-aware, no git binary)
