@@ -2,7 +2,8 @@ import Foundation
 
 /// One `/watch-pr` poller and the session it reports to.
 struct PullRequestWatch: Equatable, Sendable {
-    enum State: Equatable, Sendable {
+    /// Raw values are part of the Conductor's saved fingerprints.
+    enum State: String, Sendable {
         /// The poller process is running.
         case watching
         /// The poller stopped by design: the pull request was approved and its checks passed.

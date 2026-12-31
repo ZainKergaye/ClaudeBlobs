@@ -224,7 +224,7 @@ final class ConductorStore: ObservableObject {
     /// Includes `instructions`, so editing them invalidates every assessment.
     func fingerprint(for card: BoardCard, tags: [AgentTag]) -> String {
         let agent = card.agent
-        let parts: [String] = [
+        var parts: [String] = [
             agent.sessionId,
             card.column.rawValue,
             card.effectiveStatus.rawValue,
@@ -238,6 +238,10 @@ final class ConductorStore: ObservableObject {
             tags.map(\.id).joined(separator: ","),
             instructions,
         ]
+        // Appended only when present, so a session without watches keeps its saved score.
+        if !agent.pullRequestWatches.isEmpty {
+            parts.append(agent.pullRequestWatches.map { "\($0.pullRequest.fullLabel)=\($0.state.rawValue)" }.sorted().joined(separator: ","))
+        }
         return Self.stableHash(parts.joined(separator: "\u{1F}"))
     }
 
@@ -278,7 +282,7 @@ final class ConductorStore: ObservableObject {
                 skipped.removeValue(forKey: sessionId); changed = true
             }
             guard aiEnabled, !assessing.contains(sessionId) else { continue }
-            if card.column == .monitoring, now.timeIntervalSince(card.enteredAt) < Self.monitorCheckDelay { continue }
+            if card.column == .monitoring, !Self.hasPullRequestToMerge(card), now.timeIntervalSince(card.enteredAt) < Self.monitorCheckDelay { continue }
             // `rebuildQueue` hides an approved review whatever the model says.
             if Self.reportsReviewedPullRequestApproved(card) { continue }
             assess(card: card, tags: tags, fingerprint: print)
@@ -400,6 +404,12 @@ final class ConductorStore: ObservableObject {
         return prompt.hasPrefix("/review-pr") || prompt.hasPrefix("/start-code-review")
     }
 
+    /// Whether a pull request is ready for the developer to merge. It outranks a
+    /// watch still running on another pull request in the same session.
+    static func hasPullRequestToMerge(_ card: BoardCard) -> Bool {
+        !isCodeReviewSession(card.agent) && card.agent.pullRequestWatches.contains { $0.state == .readyToMerge }
+    }
+
     /// The lines `/watch-pr` posts when a watched pull request is approved:
     /// `PR #<n> approved by @<login>.` and
     /// `PR #<n> is fully approved and every check is green — ready to merge.`
@@ -507,6 +517,7 @@ final class ConductorStore: ObservableObject {
         lines.append("- column: \(card.column.title)")
         lines.append("- state: \(stateDescription(card))")
         for line in externalWaitLines(card) { lines.append(line) }
+        for line in pullRequestLines(card) { lines.append(line) }
         lines.append("- waiting (working hours): \(BoardModel.formatElapsed(waitSeconds))")
         if tags.isEmpty {
             lines.append("- tags: none")
@@ -568,6 +579,23 @@ final class ConductorStore: ObservableObject {
             lines.append("- a scheduled wake-up is pending: this session resumes on its own.")
         }
         return lines
+    }
+
+    /// The watched pull requests and their state. The session's last message can
+    /// predate a watcher's result, so the model may learn it only from here.
+    static func pullRequestLines(_ card: BoardCard) -> [String] {
+        let watches = card.agent.pullRequestWatches
+        guard !watches.isEmpty else { return [] }
+        let merger = isCodeReviewSession(card.agent) ? "its author" : "the developer"
+        return ["- watched pull requests:"] + watches.map { watch in
+            let state: String
+            switch watch.state {
+            case .readyToMerge: state = "ready to merge — approved with its checks passing, waiting for \(merger) to merge it"
+            case .watching: state = "not ready to merge yet — a watcher is running and reports to this session when something changes"
+            case .stopped: state = "still open, but its watcher stopped without a result — not known to be ready to merge"
+            }
+            return "  \(watch.pullRequest.fullLabel): \(state)"
+        }
     }
 
     static func stateDescription(_ card: BoardCard) -> String {

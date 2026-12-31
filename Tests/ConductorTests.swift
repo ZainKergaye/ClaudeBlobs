@@ -344,6 +344,56 @@ struct ConductorStoreTests {
         #expect(store.fingerprint(for: c, tags: []) != before)
     }
 
+    private func watchCard(
+        _ states: [PullRequestWatch.State], firstPrompt: String? = nil, column: BoardColumn = .idle, enteredAt: Date = Date()
+    ) -> BoardCard {
+        var agent = Agent.fixture(sessionId: "s", pid: 1, status: .waiting, lastMessage: "Done.", waitReason: "done")
+        agent.statusChangedAt = 1_000
+        agent.firstPrompt = firstPrompt
+        agent.pullRequestWatches = states.enumerated().map { index, state in
+            PullRequestWatch(pullRequest: PullRequest(repo: "o/r", number: index + 1), terminalId: "t", state: state)
+        }
+        return BoardCard(agent: agent, column: column, effectiveStatus: .waiting, enteredAt: enteredAt, children: [], isClockBearing: column == .monitoring, snoozeUntil: nil)
+    }
+
+    @Test func pullRequestWatchStatesChangeTheFingerprint() {
+        let store = ConductorStore(fileURL: tmpURL()) { _ in "{}" }
+        store.instructions = "x"
+        let states: [[PullRequestWatch.State]] = [[], [.watching], [.readyToMerge], [.stopped], [.watching, .readyToMerge]]
+        let prints = states.map { store.fingerprint(for: watchCard($0), tags: []) }
+        #expect(Set(prints).count == states.count)
+        // The value from before watches were part of the fingerprint. A different
+        // one makes the Conductor pay to score every saved session again.
+        #expect(prints[0] == "f68930562012771d")
+    }
+
+    @Test func promptListsWatchedPullRequestsAndTheirState() {
+        func prompt(_ card: BoardCard) -> String {
+            ConductorStore.buildPrompt(card: card, tags: [], instructions: "x", waitSeconds: 0, repo: nil)
+        }
+        let text = prompt(watchCard([.readyToMerge, .watching, .stopped]))
+        #expect(text.contains("- watched pull requests:\n  o/r#1: ready to merge"))
+        #expect(text.contains("waiting for the developer to merge it"))
+        #expect(text.contains("  o/r#2: not ready to merge yet"))
+        #expect(text.contains("  o/r#3: still open, but its watcher stopped"))
+        // The author merges a pull request the developer only reviews.
+        #expect(prompt(watchCard([.readyToMerge], firstPrompt: "/review-pr 1")).contains("waiting for its author to merge it"))
+        #expect(!prompt(watchCard([])).contains("watched pull requests"))
+    }
+
+    /// A watch on a second pull request keeps the session in Monitoring, which
+    /// otherwise waits 20 minutes before it is scored.
+    @Test func readyPullRequestIsScoredWhileAnotherIsStillWatched() async throws {
+        let store = ConductorStore(fileURL: tmpURL(), settleSeconds: 0) { _ in
+            #"{"score": 95, "inFlight": false, "reason": "merge it", "action": {"kind": "open"}}"#
+        }
+        await MainActor.run { store.refresh(cards: [watchCard([.watching], column: .monitoring)], tagsFor: { _ in [] }) }
+        #expect(await MainActor.run { store.assessing.isEmpty })
+        await MainActor.run { store.refresh(cards: [watchCard([.readyToMerge, .watching], column: .monitoring)], tagsFor: { _ in [] }) }
+        try await waitUntil { store.assessments["s"] != nil }
+        await MainActor.run { #expect(store.queue.map(\.agent.sessionId) == ["s"]) }
+    }
+
     @Test func persistsAssessmentsAndInstructions() async throws {
         let url = tmpURL()
         do {
