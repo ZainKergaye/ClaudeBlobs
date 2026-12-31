@@ -19,7 +19,7 @@ struct BoardModelTests {
     }
 
     @Test func columnOrderMatchesSpec() {
-        #expect(BoardColumn.allCases == [.idle, .needsAttention, .working, .monitoring, .orchestrated, .snoozed])
+        #expect(BoardColumn.allCases == [.toDo, .idle, .needsAttention, .working, .monitoring, .orchestrated, .snoozed])
     }
 
     @Test func snoozedWinsOverEverything() {
@@ -88,7 +88,7 @@ struct BoardModelTests {
         )
         let working = columns.first { $0.column == .working }!
         #expect(working.cards.map(\.agent.sessionId) == ["old", "mid", "new"])
-        #expect(columns.count == BoardColumn.allCases.count)
+        #expect(columns.map(\.column) == BoardColumn.sessionColumns)
     }
 
     @Test func buildUsesSnoozeStartForSnoozedCards() {
