@@ -23,8 +23,11 @@ struct BoardCardView: View {
     @State private var isHovering = false
 
     private var agent: Agent { card.agent }
-    private var statusColor: Color {
-        AgentSpriteView.blobColor(
+    private var statusColor: Color { Self.statusColor(for: card, theme: theme) }
+
+    static func statusColor(for card: BoardCard, theme: ColorTheme) -> Color {
+        let agent = card.agent
+        return AgentSpriteView.blobColor(
             status: card.effectiveStatus, isDone: agent.isDone, isSnoozed: card.column == .snoozed,
             isPlanApproval: agent.isPlanApproval, isAskingQuestion: agent.isAskingQuestion,
             staleness: agent.staleness, theme: theme
@@ -78,36 +81,7 @@ struct BoardCardView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 8) {
-            AgentSpriteView(
-                status: card.effectiveStatus,
-                size: 30,
-                isSnoozed: card.column == .snoozed,
-                theme: theme,
-                isCoding: agent.isCoding,
-                isSearching: agent.isSearching,
-                isExploring: agent.isExploring,
-                isMcpTool: agent.isMcpTool,
-                isTesting: agent.isTesting,
-                isDone: agent.isDone,
-                staleness: agent.staleness,
-                isPlanApproval: agent.isPlanApproval,
-                isAskingQuestion: agent.isAskingQuestion,
-                isBashPermission: agent.isBashPermission,
-                isFilePermission: agent.isFilePermission,
-                isWebPermission: agent.isWebPermission,
-                isMcpPermission: agent.isMcpPermission,
-                isGithubPermission: agent.isGithubPermission,
-                isGithubTool: agent.isGithubTool,
-                isScheduledWakeup: agent.isScheduledWakeup,
-                isMonitorActive: agent.isMonitorActive,
-                isOrchestrated: card.column == .orchestrated || (card.orchestrateUnit?.isLinked ?? false),
-                isInterrupted: agent.isInterrupted,
-                isToolFailure: agent.isToolFailure,
-                isAPIError: agent.isAPIError,
-                useGlassBlob: true,
-                animated: false
-            )
-            .frame(width: 34, height: 32)
+            BoardCardSprite(card: card, theme: theme)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
@@ -182,14 +156,17 @@ struct BoardCardView: View {
         }
     }
 
-    private var statusLabel: String {
+    private var statusLabel: String { Self.statusLabel(for: card) }
+
+    static func statusLabel(for card: BoardCard) -> String {
+        let agent = card.agent
         if card.column == .orchestrated, let unit = card.orchestrateUnit {
             return unit.label
         }
         if card.column == .orchestrated { return "Orchestrated" }
         if card.column == .snoozed {
             if let until = card.snoozeUntil {
-                return "Snoozed until \(Self.timeFormatter.string(from: until))"
+                return "Snoozed until \(timeFormatter.string(from: until))"
             }
             return card.isSnoozedIndefinitely ? "Snoozed indefinitely" : "Snoozed"
         }
@@ -391,6 +368,45 @@ struct BoardCardView: View {
         formatter.timeStyle = .short
         return formatter
     }()
+}
+
+struct BoardCardSprite: View {
+    let card: BoardCard
+    let theme: ColorTheme
+
+    var body: some View {
+        let agent = card.agent
+        AgentSpriteView(
+            status: card.effectiveStatus,
+            size: 30,
+            isSnoozed: card.column == .snoozed,
+            theme: theme,
+            isCoding: agent.isCoding,
+            isSearching: agent.isSearching,
+            isExploring: agent.isExploring,
+            isMcpTool: agent.isMcpTool,
+            isTesting: agent.isTesting,
+            isDone: agent.isDone,
+            staleness: agent.staleness,
+            isPlanApproval: agent.isPlanApproval,
+            isAskingQuestion: agent.isAskingQuestion,
+            isBashPermission: agent.isBashPermission,
+            isFilePermission: agent.isFilePermission,
+            isWebPermission: agent.isWebPermission,
+            isMcpPermission: agent.isMcpPermission,
+            isGithubPermission: agent.isGithubPermission,
+            isGithubTool: agent.isGithubTool,
+            isScheduledWakeup: agent.isScheduledWakeup,
+            isMonitorActive: agent.isMonitorActive,
+            isOrchestrated: card.column == .orchestrated || (card.orchestrateUnit?.isLinked ?? false),
+            isInterrupted: agent.isInterrupted,
+            isToolFailure: agent.isToolFailure,
+            isAPIError: agent.isAPIError,
+            useGlassBlob: true,
+            animated: false
+        )
+        .frame(width: 34, height: 32)
+    }
 }
 
 struct TagChip: View {

@@ -90,6 +90,7 @@ final class BoardWindowController: NSObject, NSWindowDelegate {
             store: viewModel.store,
             tagStore: viewModel.tagStore,
             pullRequestStore: pullRequestStore,
+            ticketStore: viewModel.ticketStore,
             themeConfig: viewModel.themeConfig
         )
         window.contentView = NSHostingView(rootView: root)

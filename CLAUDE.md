@@ -34,6 +34,8 @@ make test     # runs swift test
 - **Sources/Lib/ProcessTree.swift** — shared sysctl-based process tree walker
 - **Resources/hooks/** — shell hooks that Claude writes agent status files
 - **Sources/Lib/Models/BoardModel.swift** — pure column classification and sorting for the kanban board
+- **Sources/Lib/Models/BoardGrouping.swift** — pure layer on top of `BoardModel.build`: one `BoardItem` per ticket, automation, or loose session, a ticket's next step and column, and the To Do column. Only the Board mode uses it; the Conductor, stats, and HUD stay per session
+- **Sources/Lib/Models/Automation.swift** — table of recurring jobs whose runs the board folds (one line each), and slash command parsing
 - **Sources/Lib/Views/Board/** — board window, view model (keyboard handling), cards, tag editor, tag manager, Conductor / Stats / History modes
 - **Sources/Lib/Store/TagStore.swift** — tag definitions, per-session assignments (confirmed vs inferred), persisted filter; file at `~/Library/Application Support/ClaudeBlobs/tags.json`
 - **Sources/Lib/Store/SessionHistoryStore.swift** — session history (90-day retention, Idle/Needs Attention dwell episodes), `HistoryStats` and `BoardStats` aggregation; file at `~/Library/Application Support/ClaudeBlobs/history.json`

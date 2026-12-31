@@ -121,7 +121,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         boardController = BoardWindowController(
             viewModel: BoardViewModel(
                 store: store, tagStore: tagStore, themeConfig: themeConfig, inference: tagInference,
-                history: historyStore, conductor: conductorStore
+                history: historyStore, conductor: conductorStore, ticketStore: notionTicketStore
             ),
             pullRequestStore: pullRequestStore
         )

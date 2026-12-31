@@ -5,13 +5,14 @@ struct BoardView: View {
     @ObservedObject var store: AgentStore
     @ObservedObject var tagStore: TagStore
     @ObservedObject var pullRequestStore: PullRequestStore
+    @ObservedObject var ticketStore: NotionTicketStore
     @ObservedObject var themeConfig: ThemeConfig
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let palette = themeConfig.appTheme.palette(for: colorScheme)
-        let columns = viewModel.columns
-        let selectedCardId = viewModel.selectedCard(in: columns)?.id
+        let columns = viewModel.itemColumns
+        let selectedItemId = viewModel.selectedItem(in: columns)?.id
         ZStack {
             LinearGradient(
                 colors: [palette.bgTop, palette.bgBottom],
@@ -31,7 +32,7 @@ struct BoardView: View {
             }
 
             VStack(spacing: 0) {
-                BoardHeaderView(viewModel: viewModel, tagStore: tagStore)
+                BoardHeaderView(viewModel: viewModel, tagStore: tagStore, ticketError: ticketStore.lastError)
                     .padding(.horizontal, 20)
                     .padding(.top, 34)
                     .padding(.bottom, 10)
@@ -55,7 +56,7 @@ struct BoardView: View {
                                 hostAppIcons: store.hostAppIcons,
                                 customNames: store.customNames,
                                 supersetWorkspaceNames: store.supersetWorkspaceNames,
-                                selectedCardId: selectedCardId
+                                selectedItemId: selectedItemId
                             )
                         }
                         let collapsed = columns.filter { viewModel.isCollapsed($0.column) }
@@ -94,7 +95,7 @@ struct BoardView: View {
             ConductorInstructionsView(conductor: viewModel.conductor) { viewModel.isInstructionsShown = false }
                 .themedChrome(themeConfig.appTheme)
         }
-        .onChange(of: columns.map { $0.cards.map(\.id) }) { _ in
+        .onChange(of: columns.map { $0.items.map(\.id) }) { _ in
             viewModel.clampSelection()
         }
     }
@@ -106,6 +107,7 @@ private struct BoardHeaderView: View {
     @Environment(\.palette) private var palette
     @ObservedObject var viewModel: BoardViewModel
     @ObservedObject var tagStore: TagStore
+    let ticketError: String?
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -163,7 +165,33 @@ private struct BoardHeaderView: View {
 
             Spacer()
 
+            if viewModel.mode == .board {
+                let isOn = viewModel.groupsByTicket
+                if isOn, let ticketError {
+                    Label("Notion", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11))
+                        .fixedSize()
+                        .foregroundColor(palette.orange)
+                        .help("Tickets may be out of date. \(ticketError)")
+                }
+                Button { viewModel.toggleGrouping() } label: {
+                    Label("Group by ticket", systemImage: "rectangle.stack")
+                        .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(isOn ? palette.accent.opacity(0.25) : palette.ink(0.06)))
+                        .overlay(Capsule().strokeBorder(isOn ? palette.accent : palette.ink(0.12), lineWidth: 1))
+                        .foregroundColor(isOn ? .primary : .secondary)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("One card per ticket and per automation, plus your open tickets. Off: one card per session (G)")
+            }
+
             ModeSwitcher(mode: $viewModel.mode)
+                .fixedSize()
                 .help("Board ⌘1 · Conductor ⌘2 · Stats ⌘3")
 
             Button {
@@ -171,6 +199,7 @@ private struct BoardHeaderView: View {
             } label: {
                 Label("Manage Tags", systemImage: "tag")
                     .font(.system(size: 11))
+                    .fixedSize()
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(palette.ink(0.06)))
@@ -274,7 +303,7 @@ struct FilterChip: View {
 // MARK: - Column
 
 private struct BoardColumnView: View {
-    let data: BoardColumnData
+    let data: BoardItemColumn
     @ObservedObject var viewModel: BoardViewModel
     @ObservedObject var tagStore: TagStore
     @ObservedObject var pullRequestStore: PullRequestStore
@@ -282,7 +311,7 @@ private struct BoardColumnView: View {
     let hostAppIcons: [Int: NSImage]
     let customNames: [String: String]
     let supersetWorkspaceNames: [String: String]
-    let selectedCardId: String?
+    let selectedItemId: String?
 
     private var accent: Color { data.column.color(theme: theme) }
 
@@ -294,7 +323,9 @@ private struct BoardColumnView: View {
                     .foregroundColor(accent)
                 Text(data.column.title)
                     .font(.system(size: 12, weight: .semibold))
-                Text("\(data.cards.count)")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text("\(data.items.count)")
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
@@ -331,71 +362,23 @@ private struct BoardColumnView: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 8) {
-                        ForEach(data.cards) { card in
-                            BoardCardView(
-                                card: card,
-                                isSelected: card.id == selectedCardId,
-                                theme: theme,
-                                displayName: card.agent.displayLabel(customName: customNames[card.agent.sessionId], workspaceNames: supersetWorkspaceNames),
-                                hostAppIcon: hostAppIcons[card.agent.pid],
-                                tags: tagStore.resolvedTags(for: card.agent.sessionId),
-                                pullRequests: pullRequestStore.pullRequests(for: card.agent),
-                                isInferring: tagStore.inferringSessionIds.contains(card.agent.sessionId),
-                                inferenceError: tagStore.inferenceErrors[card.agent.sessionId],
-                                onOpen: { viewModel.open(card) },
-                                onOpenLink: { NSWorkspace.shared.open($0) },
-                                onSelect: { viewModel.select(card) },
-                                onTagButton: {
-                                    viewModel.select(card)
-                                    viewModel.toggleTagEditor(for: card)
-                                },
-                                onSnoozeButton: {
-                                    viewModel.select(card)
-                                    if card.column == .snoozed {
-                                        viewModel.unsnooze(card)
-                                    } else {
-                                        viewModel.snooze(card, for: .untilNextMessage)
-                                    }
-                                },
-                                onSnoozeMenu: {
-                                    viewModel.select(card)
-                                    viewModel.toggleSnoozePicker(for: card)
-                                },
-                                onOrchestrateButton: {
-                                    viewModel.select(card)
-                                    viewModel.toggleOrchestrated(card)
-                                },
-                                onDismiss: { viewModel.dismiss(card) }
-                            )
-                            .id(card.id)
-                            .popover(isPresented: Binding(
-                                get: { viewModel.tagEditorAgentId == card.id },
-                                set: { if !$0 { viewModel.tagEditorAgentId = nil } }
-                            ), arrowEdge: .trailing) {
-                                TagEditorPopover(
-                                    tagStore: tagStore,
-                                    viewModel: viewModel,
-                                    sessionId: card.agent.sessionId,
-                                    onToggle: { viewModel.toggleTag($0, on: card) },
-                                    onConfirmAll: {
-                                        viewModel.confirmInferredTags(on: card)
-                                        viewModel.tagEditorAgentId = nil
-                                    },
-                                    onReinfer: { viewModel.reinfer(card) },
-                                    onManage: {
-                                        viewModel.tagEditorAgentId = nil
-                                        viewModel.isTagManagerShown = true
-                                    }
-                                )
-                            }
-                            .popover(isPresented: Binding(
-                                get: { viewModel.snoozePickerAgentId == card.id },
-                                set: { if !$0 { viewModel.snoozePickerAgentId = nil } }
-                            ), arrowEdge: .trailing) {
-                                SnoozeDurationPopover(highlightedIndex: viewModel.snoozeIndex) { duration in
-                                    viewModel.snooze(card, for: duration)
+                        ForEach(data.items) { item in
+                            itemView(item)
+                                .id(item.id)
+                                .popover(isPresented: Binding(
+                                    get: { taggedCard(in: item) != nil },
+                                    set: { if !$0 { viewModel.tagEditorAgentId = nil } }
+                                ), arrowEdge: .trailing) {
+                                    if let card = taggedCard(in: item) { tagEditor(for: card) }
                                 }
-                            }
+                                .popover(isPresented: Binding(
+                                    get: { viewModel.snoozePickerAgentId == item.id },
+                                    set: { if !$0 { viewModel.snoozePickerAgentId = nil } }
+                                ), arrowEdge: .trailing) {
+                                    SnoozeDurationPopover(highlightedIndex: viewModel.snoozeIndex) { duration in
+                                        viewModel.snooze(item, for: duration)
+                                    }
+                                }
                         }
                     }
                     .padding(.vertical, 8)
@@ -405,7 +388,7 @@ private struct BoardColumnView: View {
                 .onChange(of: viewModel.selectedColumn) { _ in scrollToSelection(proxy) }
             }
 
-            if data.cards.isEmpty {
+            if data.items.isEmpty {
                 Spacer()
             }
         }
@@ -419,7 +402,7 @@ private struct BoardColumnView: View {
                 .strokeBorder(accent.opacity(viewModel.selectedColumn == data.column ? 0.14 : 0.07), lineWidth: 1)
         )
         .overlay(alignment: .center) {
-            if data.cards.isEmpty {
+            if data.items.isEmpty {
                 Text(data.hiddenCount > 0 ? "All filtered out" : "Nothing here")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary.opacity(0.6))
@@ -427,10 +410,128 @@ private struct BoardColumnView: View {
         }
     }
 
+    @ViewBuilder
+    private func itemView(_ item: BoardItem) -> some View {
+        let isSelected = item.id == selectedItemId
+        switch item {
+        case .session(let card):
+            BoardCardView(
+                card: card,
+                isSelected: isSelected,
+                theme: theme,
+                displayName: displayName(of: card),
+                hostAppIcon: hostAppIcons[card.agent.pid],
+                tags: tagStore.resolvedTags(for: card.agent.sessionId),
+                pullRequests: pullRequestStore.pullRequests(for: card.agent),
+                isInferring: tagStore.inferringSessionIds.contains(card.agent.sessionId),
+                inferenceError: tagStore.inferenceErrors[card.agent.sessionId],
+                onOpen: { viewModel.open(card) },
+                onOpenLink: viewModel.onOpenLink,
+                onSelect: { viewModel.select(item) },
+                onTagButton: { editTags(of: item) },
+                onSnoozeButton: { toggleSnooze(item) },
+                onSnoozeMenu: { openSnoozeMenu(item) },
+                onOrchestrateButton: { toggleOrchestrated(item) },
+                onDismiss: { viewModel.dismiss(item) }
+            )
+        case .ticket(let group):
+            TicketCardView(
+                group: group,
+                isSelected: isSelected,
+                isExpanded: viewModel.isExpanded(item),
+                theme: theme,
+                displayName: displayName,
+                tags: tagStore.resolvedTags(for: group.lead.agent.sessionId),
+                pullRequests: pullRequestStore.pullRequests(for: group.sessions.map(\.agent)),
+                actions: actions(for: item)
+            )
+        case .automation(let group):
+            AutomationCardView(
+                group: group,
+                isSelected: isSelected,
+                isExpanded: viewModel.isExpanded(item),
+                theme: theme,
+                tags: tagStore.resolvedTags(for: (item.lead ?? group.latestResult).agent.sessionId),
+                pullRequests: pullRequestStore.pullRequests(for: group.latestResult.agent),
+                actions: actions(for: item)
+            )
+        case .notionTicket(let ticket):
+            NotionTicketCardView(
+                ticket: ticket, isSelected: isSelected,
+                onOpen: { viewModel.open(item) }, onSelect: { viewModel.select(item) }
+            )
+        }
+    }
+
+    private func actions(for item: BoardItem) -> GroupCardActions {
+        GroupCardActions(
+            open: { viewModel.open(item) },
+            openSession: { viewModel.open($0) },
+            openLink: viewModel.onOpenLink,
+            select: { viewModel.select(item) },
+            toggleExpanded: { viewModel.toggleExpanded(item) },
+            editTags: { editTags(of: item) },
+            toggleSnooze: { toggleSnooze(item) },
+            openSnoozeMenu: { openSnoozeMenu(item) },
+            toggleOrchestrated: { toggleOrchestrated(item) },
+            dismiss: { viewModel.dismiss(item) }
+        )
+    }
+
+    private func displayName(of card: BoardCard) -> String {
+        card.agent.displayLabel(customName: customNames[card.agent.sessionId], workspaceNames: supersetWorkspaceNames)
+    }
+
+    private func editTags(of item: BoardItem) {
+        viewModel.select(item)
+        if let card = item.lead { viewModel.toggleTagEditor(for: card) }
+    }
+
+    private func toggleSnooze(_ item: BoardItem) {
+        viewModel.select(item)
+        if item.column == .snoozed {
+            viewModel.unsnooze(item)
+        } else {
+            viewModel.snooze(item, for: .untilNextMessage)
+        }
+    }
+
+    private func openSnoozeMenu(_ item: BoardItem) {
+        viewModel.select(item)
+        viewModel.toggleSnoozePicker(for: item)
+    }
+
+    private func toggleOrchestrated(_ item: BoardItem) {
+        viewModel.select(item)
+        viewModel.toggleOrchestrated(item)
+    }
+
+    private func taggedCard(in item: BoardItem) -> BoardCard? {
+        item.sessions.first { $0.id == viewModel.tagEditorAgentId }
+    }
+
+    private func tagEditor(for card: BoardCard) -> some View {
+        TagEditorPopover(
+            tagStore: tagStore,
+            viewModel: viewModel,
+            sessionId: card.agent.sessionId,
+            onToggle: { viewModel.toggleTag($0, on: card) },
+            onConfirmAll: {
+                viewModel.confirmInferredTags(on: card)
+                viewModel.tagEditorAgentId = nil
+            },
+            onReinfer: { viewModel.reinfer(card) },
+            onManage: {
+                viewModel.tagEditorAgentId = nil
+                viewModel.isTagManagerShown = true
+            }
+        )
+    }
+
     private func scrollToSelection(_ proxy: ScrollViewProxy) {
-        guard viewModel.selectedColumn == data.column, let card = viewModel.selectedCard else { return }
+        guard viewModel.selectedColumn == data.column, let item = viewModel.selectedItem else { return }
         withAnimation(.easeInOut(duration: 0.15)) {
-            proxy.scrollTo(card.id, anchor: nil)
+            proxy.scrollTo(item.id, anchor: nil)
         }
     }
 }
@@ -438,7 +539,7 @@ private struct BoardColumnView: View {
 // MARK: - Collapsed column tile
 
 private struct CollapsedColumnTile: View {
-    let data: BoardColumnData
+    let data: BoardItemColumn
     let theme: ColorTheme
     let onExpand: () -> Void
 
@@ -450,7 +551,7 @@ private struct CollapsedColumnTile: View {
                 Image(systemName: data.column.symbol)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(accent)
-                Text("\(data.cards.count)")
+                Text("\(data.items.count)")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundColor(accent)
                 Text(data.column.title)
@@ -480,25 +581,27 @@ private struct CollapsedColumnTile: View {
 private struct BoardFooterView: View {
     @Environment(\.palette) private var palette
     private let keys: [(String, String)] = [
-        ("↑↓←→", "move"), ("↵", "open"), ("T", "tags"), ("S", "snooze (⇧ timed)"),
-        ("⌫", "snooze/dismiss"), ("C", "collapse"), ("1–9", "filter"), ("0", "clear"), ("⌘1-3", "mode"), ("M", "manage"), ("?", "help"), ("esc", "close"),
+        ("↑↓←→", "move"), ("↵", "open"), ("E", "expand"), ("T", "tags"), ("S", "snooze (⇧ timed)"),
+        ("⌫", "snooze/dismiss"), ("C", "collapse"), ("G", "group"), ("1–9", "filter"), ("0", "clear"), ("⌘1-3", "mode"), ("M", "manage"), ("?", "help"), ("esc", "close"),
     ]
 
     var body: some View {
-        HStack(spacing: 14) {
-            ForEach(keys, id: \.0) { key, label in
-                HStack(spacing: 4) {
-                    Text(key)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(palette.ink(0.08)))
-                    Text(label)
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
+        // Scrolls in a narrow window, where the labels would otherwise wrap.
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(keys, id: \.0) { key, label in
+                    HStack(spacing: 4) {
+                        Text(key)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(palette.ink(0.08)))
+                        Text(label)
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                    }
                 }
             }
-            Spacer()
         }
     }
 }
@@ -512,13 +615,15 @@ private struct BoardHelpOverlay: View {
     private let rows: [(String, String)] = [
         ("↑ ↓ / J K", "Move between cards in a column"),
         ("← → / H L / Tab", "Move between columns (skips empty ones)"),
-        ("Return", "Deep-link to the selected session and close the board"),
-        ("T", "Open the tag editor for the selected card"),
+        ("Return", "Deep-link to the selected session and close the board (a group opens the session that needs you; To Do opens Notion)"),
+        ("G", "Group by ticket and automation, or show one card per session"),
+        ("E", "Show more or less of the selected ticket or automation"),
+        ("T", "Open the tag editor for the selected card (on a group, for the session Return opens)"),
         ("  ↑ ↓ / Return", "…move the highlight and toggle (starts on the inferred tag)"),
         ("  1–9", "…toggle the nth tag (adds or confirms; removes when confirmed)"),
         ("  C", "…confirm every inferred tag on the card"),
         ("  R", "…run tag inference again"),
-        ("S", "Snooze the selected card until its next message; unsnooze when snoozed"),
+        ("S", "Snooze the selected card until its next message, with every session in it; unsnooze when snoozed"),
         ("Delete", "Snooze until the next message; when already snoozed, dismiss the session"),
         ("⇧S / ⇧Delete", "Snooze for a chosen duration (or right-click the moon button)"),
         ("  ↑ ↓ / 1–7", "…move the highlight (Return picks it), or pick a duration directly"),

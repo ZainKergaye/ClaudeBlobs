@@ -1,6 +1,8 @@
 import SwiftUI
 
 enum BoardColumn: String, CaseIterable, Identifiable {
+    /// Holds tickets, never sessions.
+    case toDo
     case idle
     case needsAttention
     case working
@@ -8,10 +10,13 @@ enum BoardColumn: String, CaseIterable, Identifiable {
     case orchestrated
     case snoozed
 
+    static let sessionColumns = allCases.filter { $0 != .toDo }
+
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .toDo: return "To Do"
         case .idle: return "Idle"
         case .needsAttention: return "Needs Attention"
         case .working: return "Working"
@@ -23,6 +28,7 @@ enum BoardColumn: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .toDo: return "checklist"
         case .idle: return "zzz"
         case .needsAttention: return "exclamationmark.bubble.fill"
         case .working: return "hammer.fill"
@@ -34,6 +40,7 @@ enum BoardColumn: String, CaseIterable, Identifiable {
 
     func color(theme: ColorTheme) -> Color {
         switch self {
+        case .toDo: return Color(red: 0.36, green: 0.72, blue: 0.75)
         case .idle: return theme.color(for: .waiting).opacity(0.8)
         case .needsAttention: return theme.color(for: .permission)
         case .working: return theme.color(for: .working)
@@ -215,7 +222,7 @@ enum BoardModel {
             ))
         }
 
-        return BoardColumn.allCases.map { column in
+        return BoardColumn.sessionColumns.map { column in
             let sorted = (cards[column] ?? []).sorted { a, b in
                 if a.enteredAt != b.enteredAt { return a.enteredAt < b.enteredAt }
                 return a.agent.id < b.agent.id
