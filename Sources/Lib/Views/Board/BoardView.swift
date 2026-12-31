@@ -354,8 +354,12 @@ private struct BoardColumnView: View {
                                     if card.column == .snoozed {
                                         viewModel.unsnooze(card)
                                     } else {
-                                        viewModel.toggleSnoozePicker(for: card)
+                                        viewModel.snooze(card, for: .untilNextMessage)
                                     }
+                                },
+                                onSnoozeMenu: {
+                                    viewModel.select(card)
+                                    viewModel.toggleSnoozePicker(for: card)
                                 },
                                 onOrchestrateButton: {
                                     viewModel.select(card)
@@ -476,7 +480,7 @@ private struct CollapsedColumnTile: View {
 private struct BoardFooterView: View {
     @Environment(\.palette) private var palette
     private let keys: [(String, String)] = [
-        ("↑↓←→", "move"), ("↵", "open"), ("T", "tags"), ("S", "snooze"),
+        ("↑↓←→", "move"), ("↵", "open"), ("T", "tags"), ("S", "snooze (⇧ timed)"),
         ("⌫", "snooze/dismiss"), ("C", "collapse"), ("1–9", "filter"), ("0", "clear"), ("⌘1-3", "mode"), ("M", "manage"), ("?", "help"), ("esc", "close"),
     ]
 
@@ -514,17 +518,18 @@ private struct BoardHelpOverlay: View {
         ("  1–9", "…toggle the nth tag (adds or confirms; removes when confirmed)"),
         ("  C", "…confirm every inferred tag on the card"),
         ("  R", "…run tag inference again"),
-        ("S", "Snooze the selected card; unsnooze when snoozed"),
-        ("O", "Take an orchestrated worker back; hand it back again"),
-        ("  ↑ ↓ / Return", "…move the highlight and pick a duration (1–6 picks directly)"),
+        ("S", "Snooze the selected card until its next message; unsnooze when snoozed"),
+        ("Delete", "Snooze until the next message; when already snoozed, dismiss the session"),
+        ("⇧S / ⇧Delete", "Snooze for a chosen duration (or right-click the moon button)"),
+        ("  ↑ ↓ / 1–7", "…move the highlight (Return picks it), or pick a duration directly"),
         ("U", "Unsnooze the selected card"),
-        ("Delete", "Snooze; when already snoozed, dismiss the session"),
+        ("O", "Take an orchestrated worker back; hand it back again"),
         ("1–9", "Toggle the nth tag in the filter bar"),
         ("N", "Toggle the Untagged filter"),
         ("0", "Clear the filter"),
         ("C", "Collapse the selected column into the right-hand strip (click a tile to expand)"),
         ("⌘1 / ⌘2 / ⌘3", "Switch to Board / Conductor / Stats (Esc returns to the board)"),
-        ("Conductor", "↑ ↓ focus · Return open · ⌘Return send · 1–9 pick option · ⌥1–9 pick and send · S skip · Z snooze (↑ ↓ / Return, 1–6) · I instructions · R re-analyze"),
+        ("Conductor", "↑ ↓ focus · Return open · ⌘Return send · 1–9 pick option · ⌥1–9 pick and send · S skip · Z snooze (⇧Z for a duration) · I instructions · R re-analyze"),
         ("Stats", "1 / 2 set the stats window; 3 / 4 / 5 set the history range"),
         ("M", "Manage tags (add, edit descriptions, delete)"),
         ("Esc", "Close popover, then close the board"),

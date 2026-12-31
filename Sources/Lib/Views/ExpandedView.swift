@@ -28,6 +28,7 @@ struct ExpandedView: View {
     var customNames: [String: String] = [:]
     var supersetWorkspaceNames: [String: String] = [:]
     let onAgentClick: (Agent) -> Void
+    /// Right-click on the moon button asks for a snooze duration.
     var onRequestSnooze: ((Agent) -> Void)?
     let onSnooze: (Agent, SnoozeDuration) -> Void
     /// Hover-X on the orchestrated chain badge asks for an unlink duration.
@@ -522,7 +523,7 @@ struct ExpandedView: View {
 
                 if !snoozedIds.contains(agent.id) {
                     Button {
-                        onRequestSnooze?(agent)
+                        onSnooze(agent, .untilNextMessage)
                     } label: {
                         Image(systemName: "moon.fill")
                             .font(.system(size: 8))
@@ -535,7 +536,8 @@ struct ExpandedView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .help("Snooze\u{2026}")
+                    .help("Snooze until the next message (⌫). Right-click for a duration (⇧⌫)")
+                    .onRightClick { onRequestSnooze?(agent) }
                     .popover(isPresented: Binding(
                         get: { !snoozePickerIsUnlink && snoozePickerAgent?.id == agent.id },
                         set: { if !$0 { onSnoozePickerCancel?() } }

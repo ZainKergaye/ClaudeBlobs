@@ -17,7 +17,7 @@ final class BoardViewModel: ObservableObject {
     /// Highlighted row in whichever snooze menu is open, so arrows work the
     /// same way here as they do in the HUD.
     @Published var snoozeIndex: Int = 0
-    /// The Conductor's snooze menu, opened by the Snooze button or Z.
+    /// The Conductor's snooze menu, opened by ⇧Z or a right-click on Snooze.
     @Published var isConductorSnoozeShown = false
     @Published var isTagManagerShown = false
     @Published var isHelpShown = false
@@ -209,8 +209,7 @@ final class BoardViewModel: ObservableObject {
         releaseConductorFocus()
     }
 
-    /// Opens the snooze menu on the focused session. Matches the HUD, where
-    /// Z opens the menu rather than snoozing straight away.
+    /// Opens the snooze menu on the focused session.
     func showConductorSnooze() {
         guard focusedConductorItem != nil else { return }
         snoozeIndex = 0
@@ -447,6 +446,13 @@ final class BoardViewModel: ObservableObject {
         guard let agent = agent(id: card.id) else { return }
         store.snooze(agent, for: duration)
         snoozePickerAgentId = nil
+        tagEditorAgentId = nil
+    }
+
+    /// Callers ignore key repeats: the selection moves on after a snooze, so a
+    /// held key would snooze the whole column and then dismiss snoozed cards.
+    private func snoozeKey(on card: BoardCard, mods: NSEvent.ModifierFlags) {
+        if mods.contains(.shift) { toggleSnoozePicker(for: card) } else { snooze(card, for: .untilNextMessage) }
     }
 
     func unsnooze(_ card: BoardCard) {
@@ -586,7 +592,11 @@ final class BoardViewModel: ObservableObject {
             case "k": moveConductorFocus(by: -1)
             case "j": moveConductorFocus(by: 1)
             case "s": conductorSkip()
-            case "z": showConductorSnooze()
+            case "z", "Z":
+                // ⌘Z is the undo reflex after a wrong snooze; it must not snooze the next session.
+                guard mods.isDisjoint(with: [.command, .control, .option]) else { return false }
+                if event.isARepeat { return true }
+                if mods.contains(.shift) { showConductorSnooze() } else { conductorSnooze(.untilNextMessage) }
             case "i": isInstructionsShown = true
             case "r": conductor.reassessAll()
             case "b": mode = .board
@@ -652,8 +662,8 @@ final class BoardViewModel: ObservableObject {
         case Key.up: moveRow(by: -1); return true
         case Key.down: moveRow(by: 1); return true
         case Key.delete:
-            if let card = selectedCard {
-                if card.column == .snoozed { dismiss(card) } else { toggleSnoozePicker(for: card) }
+            if let card = selectedCard, !event.isARepeat {
+                if card.column == .snoozed { dismiss(card) } else { snoozeKey(on: card, mods: mods) }
             }
             return true
         default:
@@ -668,9 +678,9 @@ final class BoardViewModel: ObservableObject {
         case "j": moveRow(by: 1)
         case "t":
             if let card = selectedCard { toggleTagEditor(for: card) }
-        case "s":
-            if let card = selectedCard {
-                if card.column == .snoozed { unsnooze(card) } else { toggleSnoozePicker(for: card) }
+        case "s", "S":
+            if let card = selectedCard, !event.isARepeat {
+                if card.column != .snoozed { snoozeKey(on: card, mods: mods) } else if plain { unsnooze(card) }
             }
         case "u":
             if let card = selectedCard, card.column == .snoozed { unsnooze(card) }

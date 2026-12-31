@@ -404,7 +404,9 @@ private struct ConductorHeroCard: View {
             } else {
                 actionButton("Skip", symbol: "forward.fill", key: "S", action: onSkip)
             }
-            actionButton("Snooze", symbol: "moon.fill", key: "Z") { onRequestSnooze() }
+            actionButton("Snooze", symbol: "moon.fill", key: "Z") { onSnooze(.untilNextMessage) }
+                .help("Snooze until the next message (Z). Right-click for a duration (⇧Z)")
+                .onRightClick(perform: onRequestSnooze)
                 .popover(isPresented: $isSnoozeShown, arrowEdge: .bottom) {
                     SnoozeDurationPopover(highlightedIndex: snoozeIndex) { duration in
                         onSnooze(duration)

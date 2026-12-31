@@ -16,6 +16,7 @@ struct BoardCardView: View {
     let onSelect: () -> Void
     let onTagButton: () -> Void
     let onSnoozeButton: () -> Void
+    let onSnoozeMenu: () -> Void
     let onOrchestrateButton: () -> Void
     let onDismiss: () -> Void
 
@@ -150,12 +151,14 @@ struct BoardCardView: View {
                         iconButton("xmark", help: "Dismiss session (⌫)", action: onDismiss)
                     } else if card.column == .orchestrated {
                         iconButton("bell.fill", help: "Take back from the orchestrator (O)", action: onOrchestrateButton)
-                        iconButton("moon.fill", help: "Snooze… (S)", action: onSnoozeButton)
+                        iconButton("moon.fill", help: "Snooze until the next message (S). Right-click for a duration (⇧S)", action: onSnoozeButton)
+                            .onRightClick(perform: onSnoozeMenu)
                     } else {
                         if card.isOrchestrateWorker {
                             iconButton(BoardColumn.orchestratedSymbol, help: "Hand back to the orchestrator (O)", action: onOrchestrateButton)
                         }
-                        iconButton("moon.fill", help: "Snooze… (S)", action: onSnoozeButton)
+                        iconButton("moon.fill", help: "Snooze until the next message (S). Right-click for a duration (⇧S)", action: onSnoozeButton)
+                            .onRightClick(perform: onSnoozeMenu)
                     }
                 }
             }

@@ -23,10 +23,10 @@ struct BoardViewModelTests {
         return (vm, conductor)
     }
 
-    private func key(_ chars: String, code: UInt16 = 0, mods: NSEvent.ModifierFlags = []) -> NSEvent {
+    private func key(_ chars: String, code: UInt16 = 0, mods: NSEvent.ModifierFlags = [], isARepeat: Bool = false) -> NSEvent {
         NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: 0, context: nil,
-            characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code
+            characters: chars, charactersIgnoringModifiers: chars, isARepeat: isARepeat, keyCode: code
         )!
     }
 
@@ -49,14 +49,85 @@ struct BoardViewModelTests {
         #expect(!vm.handleKey(key("4", mods: [.command]), isEditingText: true))
     }
 
-    @Test func conductorSnoozeOpensAnArrowNavigableMenu() {
+    /// A board with one card in Needs Attention, selected.
+    private func modelWithSelectedCard() -> (vm: BoardViewModel, agent: Agent) {
+        let (vm, _) = makeModel()
+        let agent = card("a").agent
+        vm.store.agents = [agent]
+        vm.selectedColumn = .needsAttention
+        vm.selectedRow = 0
+        return (vm, agent)
+    }
+
+    @Test(arguments: [("s", UInt16(1)), ("\u{7F}", UInt16(51))])
+    func boardSnoozeKeySnoozesUntilNextMessageWithoutAMenu(chars: String, code: UInt16) {
+        let (vm, agent) = modelWithSelectedCard()
+        #expect(vm.handleKey(key(chars, code: code), isEditingText: false))
+        #expect(vm.snoozePickerAgentId == nil)
+        #expect(vm.store.snoozedSessionIds == [agent.id])
+        #expect(vm.store.snoozeUntil[agent.id] == nil)
+        #expect(vm.store.indefiniteSnoozeIds.isEmpty)
+    }
+
+    /// Shift+S arrives as "S".
+    @Test(arguments: [("S", UInt16(1)), ("\u{7F}", UInt16(51))])
+    func boardShiftSnoozeKeyOpensTheDurationMenu(chars: String, code: UInt16) {
+        let (vm, agent) = modelWithSelectedCard()
+        #expect(vm.handleKey(key(chars, code: code, mods: [.shift]), isEditingText: false))
+        #expect(vm.snoozePickerAgentId == agent.id)
+        #expect(vm.store.snoozedSessionIds.isEmpty)
+
+        #expect(vm.handleKey(key("3"), isEditingText: false))
+        #expect(vm.snoozePickerAgentId == nil)
+        #expect(vm.store.snoozedSessionIds == [agent.id])
+        #expect(vm.store.snoozeUntil[agent.id] != nil)
+    }
+
+    @Test func boardSnoozeKeysOnASnoozedCardWakeAndDismiss() {
+        let (vm, agent) = modelWithSelectedCard()
+        vm.handleKey(key("s"), isEditingText: false)
+        vm.selectedColumn = .snoozed
+        #expect(vm.handleKey(key("s"), isEditingText: false))
+        #expect(vm.store.snoozedSessionIds.isEmpty)
+
+        vm.selectedColumn = .needsAttention
+        vm.handleKey(key("s"), isEditingText: false)
+        vm.selectedColumn = .snoozed
+        #expect(vm.handleKey(key("\u{7F}", code: 51), isEditingText: false))
+        #expect(!vm.store.agents.contains { $0.id == agent.id })
+    }
+
+    @Test func heldBackspaceSnoozesOneCard() {
+        let (vm, agent) = modelWithSelectedCard()
+        vm.handleKey(key("\u{7F}", code: 51), isEditingText: false)
+        // The board moves the selection to the snoozed card once its column is empty.
+        vm.selectedColumn = .snoozed
+        #expect(vm.handleKey(key("\u{7F}", code: 51, isARepeat: true), isEditingText: false))
+        #expect(vm.store.snoozedSessionIds == [agent.id])
+        #expect(vm.store.agents.contains { $0.id == agent.id })
+    }
+
+    @Test func conductorZSnoozesUntilNextMessageWithoutAMenu() {
         let (vm, conductor) = makeModel()
         vm.mode = .conductor
         let c = card("a")
         vm.store.agents = [c.agent]
         conductor.refresh(cards: [c], tagsFor: { _ in [] })
-        // Z opens the menu instead of snoozing straight away, like the HUD.
+        #expect(!vm.handleKey(key("z", mods: [.command]), isEditingText: false))
+        #expect(vm.store.snoozedSessionIds.isEmpty)
         #expect(vm.handleKey(key("z"), isEditingText: false))
+        #expect(!vm.isConductorSnoozeShown)
+        #expect(vm.store.snoozedSessionIds == [c.agent.id])
+        #expect(vm.store.snoozeUntil[c.agent.id] == nil)
+    }
+
+    @Test func conductorShiftZOpensAnArrowNavigableMenu() {
+        let (vm, conductor) = makeModel()
+        vm.mode = .conductor
+        let c = card("a")
+        vm.store.agents = [c.agent]
+        conductor.refresh(cards: [c], tagsFor: { _ in [] })
+        #expect(vm.handleKey(key("Z", mods: [.shift]), isEditingText: false))
         #expect(vm.isConductorSnoozeShown)
         #expect(vm.snoozeIndex == 0)
         #expect(vm.store.snoozedSessionIds.isEmpty)
@@ -81,7 +152,8 @@ struct BoardViewModelTests {
         let (vm, conductor) = makeModel()
         vm.mode = .conductor
         conductor.refresh(cards: [card("a")], tagsFor: { _ in [] })
-        #expect(vm.handleKey(key("z"), isEditingText: false))
+        #expect(vm.handleKey(key("Z", mods: [.shift]), isEditingText: false))
+        #expect(vm.isConductorSnoozeShown)
         #expect(vm.handleKey(key("\u{1B}", code: 53), isEditingText: false))
         #expect(!vm.isConductorSnoozeShown)
         #expect(vm.store.snoozedSessionIds.isEmpty)
@@ -227,5 +299,56 @@ struct BoardViewModelTests {
         }
         await MainActor.run { vm.syncConductorFocus() }
         #expect(vm.conductorChoices[0] == 2)
+    }
+}
+
+@Suite("HUD picker snooze keys")
+struct HUDPickerSnoozeTests {
+    @MainActor private func makeDelegate() throws -> (delegate: AppDelegate, agent: Agent) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hud-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let delegate = AppDelegate()
+        delegate.store = AgentStore(statusDirectory: dir, enableWatcher: false, isProcessAlive: { _ in true })
+        delegate.expansionState = HUDExpansionState()
+        let agent = Agent.fixture(sessionId: "a", pid: 1, status: .permission)
+        delegate.store.agents = [agent]
+        delegate.expansionState.isKeyboardExpanded = true
+        return (delegate, agent)
+    }
+
+    private func backspace(_ mods: NSEvent.ModifierFlags = [], isARepeat: Bool = false) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: 0, context: nil,
+            characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}", isARepeat: isARepeat, keyCode: 51
+        )!
+    }
+
+    /// The handler applies its changes in a `DispatchQueue.main.async` block.
+    private func drainMainQueue() async {
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    }
+
+    @Test @MainActor func backspaceSnoozesAndShiftBackspaceAsksForADuration() async throws {
+        let (delegate, agent) = try makeDelegate()
+        #expect(delegate.handlePickerKeyEvent(backspace([.shift])))
+        await drainMainQueue()
+        #expect(delegate.expansionState.snoozeAgent?.id == agent.id)
+        #expect(!delegate.expansionState.snoozeIsUnlink)
+        #expect(delegate.store.snoozedSessionIds.isEmpty)
+        delegate.expansionState.clearSnooze()
+
+        #expect(delegate.handlePickerKeyEvent(backspace()))
+        await drainMainQueue()
+        #expect(delegate.expansionState.snoozeAgent == nil)
+        #expect(delegate.store.snoozedSessionIds == [agent.id])
+        #expect(delegate.store.snoozeUntil[agent.id] == nil)
+
+        #expect(delegate.handlePickerKeyEvent(backspace(isARepeat: true)))
+        await drainMainQueue()
+        #expect(!delegate.store.agents.isEmpty)
+
+        #expect(delegate.handlePickerKeyEvent(backspace()))
+        await drainMainQueue()
+        #expect(delegate.store.agents.isEmpty)
     }
 }

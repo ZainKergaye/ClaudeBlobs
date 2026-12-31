@@ -6,8 +6,8 @@ import ServiceManagement
 
 public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panels: [HUDPanel] = []
-    private var store: AgentStore!
-    private var expansionState: HUDExpansionState!
+    var store: AgentStore!
+    var expansionState: HUDExpansionState!
     private var ntfyConfig: NtfyConfig!
     private var themeConfig: ThemeConfig!
     private var soundConfig: SoundConfig!
@@ -662,7 +662,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Handle Tab, Shift+Tab, Enter, and Escape when picker is open. Returns true if handled.
     @discardableResult
-    private func handlePickerKeyEvent(_ event: NSEvent) -> Bool {
+    func handlePickerKeyEvent(_ event: NSEvent) -> Bool {
         guard expansionState.isKeyboardExpanded else { return false }
         // Let all key events pass through to the text field while renaming
         if expansionState.isRenaming { return false }
@@ -748,7 +748,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
 
-        // When the snooze-duration popover is showing, handle arrows, Enter, 1-6, and Escape
+        // When the snooze-duration popover is showing, handle arrows, Enter, 1-7, and Escape
         if let target = expansionState.snoozeAgent {
             // Escape — close popover only
             if event.keyCode == 53 {
@@ -954,8 +954,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
 
-        // Delete/Backspace — ask for a snooze duration, or dismiss if already snoozed
+        // Delete/Backspace — snooze until the next message, or dismiss if already snoozed.
+        // Shift asks for a snooze duration. Repeats are ignored: a held key would
+        // snooze the agent and then dismiss it.
         if event.keyCode == 51 {
+            if event.isARepeat { return true }
+            let choosesDuration = event.modifierFlags.contains(.shift)
             let index = expansionState.selectedIndex
             let agents = store.sortedTopLevelAgents
             if index < agents.count {
@@ -964,9 +968,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if self.store.snoozedSessionIds.contains(agent.id) {
                         DebugLog.shared.log("Hotkey dismiss agent \(index): \(agent.sessionId)")
                         self.store.dismiss(agent)
-                    } else {
+                    } else if choosesDuration {
                         DebugLog.shared.log("Hotkey show snooze picker for agent \(index): \(agent.sessionId)")
                         self.expansionState.showSnooze(for: agent)
+                    } else {
+                        DebugLog.shared.log("Hotkey snooze agent \(index): \(agent.sessionId)")
+                        self.store.snooze(agent, for: .untilNextMessage)
                     }
                 }
             }
