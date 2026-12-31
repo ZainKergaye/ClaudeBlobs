@@ -41,6 +41,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var historyStore: SessionHistoryStore!
     private var pullRequestStore: PullRequestStore!
     private let pullRequestWatchStore = PullRequestWatchStore()
+    private let notionTicketStore = NotionTicketStore()
     private var conductorStore: ConductorStore!
     private var orchestrateStore: OrchestrateStore!
     private var eventHandlerInstalled = false
@@ -84,6 +85,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pullRequestStore = PullRequestStore()
         pullRequestStore.start(agentStore: store)
         pullRequestWatchStore.start(agentStore: store)
+        notionTicketStore.start()
         conductorStore = ConductorStore()
         conductorStore.start(agentStore: store, tagStore: tagStore)
         // Mirror the Conductor's order into the store so the HUD view and the
@@ -123,6 +125,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ),
             pullRequestStore: pullRequestStore
         )
+        boardController.onOpen = { [weak self] in self?.notionTicketStore.refreshIfStale() }
         #if DEBUG
         remoteServer = RemoteServer(agentStore: store)
         if UserDefaults.standard.bool(forKey: "remoteControlEnabled") {

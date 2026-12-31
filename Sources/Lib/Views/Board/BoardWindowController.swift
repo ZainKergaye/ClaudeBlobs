@@ -3,6 +3,7 @@ import SwiftUI
 
 final class BoardWindowController: NSObject, NSWindowDelegate {
     let viewModel: BoardViewModel
+    var onOpen: (() -> Void)?
     private let pullRequestStore: PullRequestStore
     private var window: NSWindow?
     private var previousApp: NSRunningApplication?
@@ -24,6 +25,7 @@ final class BoardWindowController: NSObject, NSWindowDelegate {
     }
 
     func open() {
+        onOpen?()
         if isOpen, let window {
             bringToFront(window)
             return

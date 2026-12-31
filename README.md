@@ -100,6 +100,18 @@ Each sprite shows a small overlay icon indicating what the agent is doing:
 
 **Tags.** Tag cards with any of the preset tags (core task, side task, code review, research, eng request, orchestrator) or add your own in *Manage Tags*. Each tag carries a description that explains what it means and how to recognize it. When a new session is first seen, ClaudeBlobs runs a small non-interactive `claude -p --model haiku` call against the session's first prompt and proposes one tag. Inferred tags show as a dashed outline with a `?`; confirmed tags are filled. Open the tag editor (press `T` on the card) and choose the tag to confirm it. The tag filter in the header persists across board openings.
 
+**Notion tickets.** The board can read the open tickets assigned to you from a Notion data source. It is off until you set it up:
+
+1. Install Notion's `ntn` command and run `ntn login`.
+2. Find the data source id with `ntn datasources resolve <database-id>`, and your own user id with `ntn whoami --json` (`bot.owner.user.id`, not the first id, which is the CLI's bot).
+3. Save both in `~/Library/Application Support/ClaudeBlobs/notion.json`:
+
+   ```json
+   { "dataSourceId": "<data source id>", "userId": "<your user id>" }
+   ```
+
+The data source needs an `Assignee` people property, a `Status` property (tickets in *In progress*, *In review*, *In verification*, *Ready*, *Blocked*, or *Inbound* are read), and a unique id with a prefix; a `Due Date` is optional. Tickets are read every 5 minutes and when the board opens, never changed. Delete `notion.json` to turn it off; the saved tickets are removed at the next refresh.
+
 **Modes.** The header's segmented control switches between **Board**, **Conductor**, and **Stats** (**⌘1 / ⌘2 / ⌘3**); the board reopens in the last mode used.
 
 **Conductor.** Ranks every session that is waiting on you (Needs Attention, then Idle) and walks you through them. Each session is scored once by a `claude -p --model sonnet` call from its tags, repo, first prompt, pending tool, last message, watched pull requests and whether they are ready to merge, and your instructions; the score is cached per input fingerprint, so new or changed sessions cost one call and everything else is re-sorted locally (AI score + a working-hours wait boost − a skip penalty). The top item shows the session's message (rendered as Markdown), the reasoning, and a proposed action: an editable reply, an approval, or — when the agent asked a multiple-choice question — the enumerated options. Send it straight into a Superset or cmux session with **⌘Return** (Superset option answers are sent as key presses after deep-linking to the terminal; cmux uses its socket), or just **Open** / **Skip** / **Snooze**. *Instructions…* lets you rewrite how the Conductor prioritizes; *Re-analyze* re-scores everything.
@@ -166,9 +178,9 @@ ClaudeBlobs collects agent state from two providers:
 
 The app watches both directories and renders a single combined HUD. Besides status, the hooks record each session's first prompt (`firstPrompt`), any pending multiple-choice question (`pendingQuestions`), and Monitor activity (`monitorActive`).
 
-The board keeps its own state in `~/Library/Application Support/ClaudeBlobs/`: `tags.json` (tags, assignments, filter), `history.json` (90 days of sessions and wait episodes), and `conductor.json` (cached scores and your instructions).
+The board keeps its own state in `~/Library/Application Support/ClaudeBlobs/`: `tags.json` (tags, assignments, filter), `history.json` (90 days of sessions and wait episodes), `conductor.json` (cached scores and your instructions), and `notion-tickets.json` (the last Notion tickets read, if you set that up).
 
-**AI calls.** Two features run `claude -p` under your own Claude Code login: tag inference sends a new session's first prompt to `haiku` once; the Conductor sends a waiting session's tags, repo, first prompt, pending tool, and last message to `sonnet` once per change. Nothing leaves the machine otherwise, except that a pull request whose `/watch-pr` watcher stopped is looked up with `gh pr view`. Turn them off under *Manage Tags → Auto-infer tags* and *Conductor → Instructions… → Use AI scoring*. `history.json` keeps the first 200 characters of each first prompt for 90 days.
+**AI calls.** Two features run `claude -p` under your own Claude Code login: tag inference sends a new session's first prompt to `haiku` once; the Conductor sends a waiting session's tags, repo, first prompt, pending tool, and last message to `sonnet` once per change. Nothing leaves the machine otherwise, except that a pull request whose `/watch-pr` watcher stopped is looked up with `gh pr view`, and your tickets are read with `ntn` if you set up Notion. Turn them off under *Manage Tags → Auto-infer tags* and *Conductor → Instructions… → Use AI scoring*. `history.json` keeps the first 200 characters of each first prompt for 90 days.
 
 Deep linking is determined by process ancestry — the app walks the process tree from the agent PID to find whether it belongs to a cmux session, a terminal emulator, an editor, or Claude Desktop.
 

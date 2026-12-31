@@ -10,4 +10,12 @@ struct NotionTicket: Codable, Equatable, Identifiable {
     let url: URL
     var dueDate: Date? = nil
     var lastEditedAt: Date? = nil
+    /// Notion's own name for the status colour, such as `purple`.
+    var statusColor: String? = nil
+
+    /// A ticket is still on time during the whole of its due day.
+    func isOverdue(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard let dueDate else { return false }
+        return calendar.compare(dueDate, to: now, toGranularity: .day) == .orderedAscending
+    }
 }
